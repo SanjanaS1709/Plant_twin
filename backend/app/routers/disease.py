@@ -9,8 +9,9 @@ from app.models.plant import Plant
 from app.models.disease_record import DiseaseRecord
 from app.models.user import User
 from app.dependencies import get_current_user
-from app.ml.inference import inference_service
+from app.services.disease_detection import disease_detection_service
 from app.services.twin_engine import TwinEngine
+
 
 router = APIRouter(
     prefix="/disease",
@@ -36,12 +37,22 @@ async def analyze_leaf(
     # Save file
     timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
     file_path = os.path.join(UPLOAD_DIR, f"{plant_id}_{timestamp}_{file.filename}")
+    
+    # We need to read the bytes to pass to both the file writer and the service
+    await file.seek(0)
+    file_bytes = await file.read()
+    
     with open(file_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
+        buffer.write(file_bytes)
         
     # Run Inference
-    result = inference_service.predict(file_path)
-    predicted_class = result["class"]
+    # disease_detection_service expects bytes, not a path
+    result = disease_detection_service.detect_disease(file_bytes)
+    
+    if "error" in result:
+        raise HTTPException(status_code=500, detail=result["error"])
+        
+    predicted_class = result["diagnosis"]
     confidence = result["confidence"]
     
     # Update Digital Twin

@@ -26,10 +26,32 @@ void main() async {
   runApp(PlantTwinApp(isLoggedIn: isLoggedIn));
 }
 
-class PlantTwinApp extends StatelessWidget {
+class PlantTwinApp extends StatefulWidget {
   final bool isLoggedIn;
   
   const PlantTwinApp({super.key, required this.isLoggedIn});
+
+  @override
+  State<PlantTwinApp> createState() => _PlantTwinAppState();
+}
+
+class _PlantTwinAppState extends State<PlantTwinApp> {
+  bool _loggedIn = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loggedIn = widget.isLoggedIn;
+    _checkLoginStatus();
+  }
+
+  Future<void> _checkLoginStatus() async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('access_token');
+    setState(() {
+      _loggedIn = token != null && token.isNotEmpty;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -42,7 +64,8 @@ class PlantTwinApp extends StatelessWidget {
           theme: AppTheme.lightTheme,
           darkTheme: AppTheme.darkTheme,
           themeMode: currentMode,
-          home: isLoggedIn ? const MainNav() : const LoginScreen(),
+          // Use the validated state instead of the raw boolean
+          home: _loggedIn ? const MainNav() : const LoginScreen(),
         );
       },
     );

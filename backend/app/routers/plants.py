@@ -12,7 +12,6 @@ from app.models.disease_record import DiseaseRecord
 from app.models.user import User
 from app.schemas.plant_schema import PlantCreate, PlantOut
 from app.dependencies import get_current_user
-from app.ml.inference import inference_service
 
 router = APIRouter(
     prefix="/plants",
@@ -432,11 +431,59 @@ async def check_plant_health(
     
     # 2. Detect Disease
     from app.services.disease_detection import disease_detection_service
-    result = disease_detection_service.detect_disease(file_bytes)
+    result = disease_detection_service.detect_disease(file_bytes, plant.species)
     
     if "error" in result:
         raise HTTPException(status_code=500, detail=result["error"])
         
+    predicted_class = result["diagnosis"]
+    confidence = result["confidence"]
+    
+    # 3. Save Image
+    UPLOAD_DIR = "uploads"
+    if not os.path.exists(UPLOAD_DIR):
+        os.makedirs(UPLOAD_DIR)
+        
+    file_extension = file.filename.split(".")[-1]
+    filename = f"disease_{uuid.uuid4()}.{file_extension}"
+    file_path = os.path.join(UPLOAD_DIR, filename)
+    
+    with open(file_path, "wb") as buffer:
+        buffer.write(file_bytes)
+        
+    # 4. Filter confident threshold before applying disease impact
+    CONFIDENCE_THRESHOLD = 0.5
+    if confidence < CONFIDENCE_THRESHOLD:
+        return result # Return early without updating plant state if low confidence
+        
+    # 5. Update Digital Twin
+    from app.services.twin_engine import TwinEngine
+    
+    # Needs to be lazy loaded safely if joinedload wasn't applied
+    plant = db.query(Plant).options(joinedload(Plant.plant_state)).filter(Plant.id == plant_id, Plant.user_id == current_user.id).first()
+    
+    if plant.plant_state:
+        updated_state = TwinEngine.update_after_disease_prediction(
+            plant.plant_state, 
+            confidence,
+            predicted_class
+        )
+        updated_state.health_score = TwinEngine.calculate_health_score(updated_state)
+        db.add(updated_state)
+    
+    # 6. Record History
+    record = DiseaseRecord(
+        plant_id=plant_id,
+        predicted_class=predicted_class,
+        confidence=confidence,
+        image_path=f"uploads/{filename}"
+    )
+    db.add(record)
+    db.commit()
+    
+    # Append the new health score to the returning dictionary
+    result['health_score'] = plant.plant_state.health_score if plant.plant_state else None
+    
     return result
 
 @router.get("/chores/all")

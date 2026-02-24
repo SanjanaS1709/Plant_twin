@@ -9,8 +9,8 @@ from typing import Dict, Any
 
 # Paths
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
-MODEL_PATH = os.path.join(BASE_DIR, "models", "indoor_disease_model.pth")
-CLASSES_PATH = os.path.join(BASE_DIR, "models", "disease_classes.json")
+MODEL_PATH = os.path.join(BASE_DIR, "models", "resnet50_phase2.pth")
+CLASSES_PATH = os.path.join(BASE_DIR, "models", "phase2_classes.json")
 
 class DiseaseDetectionService:
     _instance = None
@@ -55,13 +55,16 @@ class DiseaseDetectionService:
                 # State dict
                 # Try common architectures
                 try:
-                    # Try ResNet18 first as it's common for this task size
-                    self._model = models.resnet18(weights=None)
+                    # Load ResNet50 architecture matching our Kaggle notebook
+                    self._model = models.resnet50(weights=None)
                     num_ftrs = self._model.fc.in_features
-                    self._model.fc = nn.Linear(num_ftrs, len(self._classes))
+                    self._model.fc = nn.Sequential(
+                        nn.Dropout(0.5),
+                        nn.Linear(num_ftrs, len(self._classes))
+                    )
                     self._model.load_state_dict(loaded_obj)
                 except Exception as e:
-                    print(f"Failed ResNet18 load: {e}")
+                    print(f"Failed ResNet50 load: {e}")
                     # Try MobileNetV2
                     try: 
                         self._model = models.mobilenet_v2(weights=None)
@@ -90,10 +93,11 @@ class DiseaseDetectionService:
         image = Image.open(io.BytesIO(image_bytes)).convert('RGB')
         return transform(image).unsqueeze(0).to(self._device)
 
-    def detect_disease(self, image_bytes: bytes) -> Dict[str, Any]:
+    def detect_disease(self, image_bytes: bytes, plant_species: str = None) -> Dict[str, Any]:
         """
         Analyzes an image for plant diseases.
         """
+
         if self._model is None or not self._classes:
             return {"error": "Disease model not loaded."}
 

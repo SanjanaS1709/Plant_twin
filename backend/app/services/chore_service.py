@@ -130,6 +130,20 @@ class ChoreService:
             "metadata": estimation
         })
 
+        # 5. Disease Treatment Chore (NEW)
+        if plant.plant_state and plant.plant_state.disease_risk_index > 0.0:
+            # Look up the latest diagnosis from logs if possible, else generic
+            chores.append({
+                "id": "disease_treatment",
+                "plant_id": plant.id,
+                "plant_name": plant.name,
+                "title": "Isolate & Treat Plant",
+                "description": f"⚠️ Health Alert! The AI detected a potential disease. Isolate {plant.name} from other plants and check care guides immediately.",
+                "status": "Action Required",
+                "priority": "Urgent",
+                "icon": "medical_services"
+            })
+
         return chores
 
 chore_service = ChoreService()
